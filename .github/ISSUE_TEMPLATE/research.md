@@ -11,7 +11,7 @@ labels: "type: research"
 
 - [ ] 객체 인식 (research/vision)
 - [ ] 주행 (research/driving)
-- [ ] 통신 (communication)
+- [ ] 통신 (dds-library)
 - [ ] 기타
 
 ## 가설 또는 질문

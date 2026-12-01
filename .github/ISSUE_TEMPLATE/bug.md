@@ -9,11 +9,11 @@ labels: "type: bug"
 
 - [ ] UI (command-center/web)
 - [ ] 서버 (command-center/server)
-- [ ] 통신 (communication)
+- [ ] 통신 (dds-library)
 - [ ] 객체 인식 연구 (research/vision)
 - [ ] 주행 연구 (research/driving)
 - [ ] onboard
-- [ ] 공통 (shared, scripts, 루트 설정)
+- [ ] 공통 (shared, 루트 설정)
 - [ ] 잘 모르겠음
 
 ## 현상
