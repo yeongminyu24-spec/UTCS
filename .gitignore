@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+# JS
+node_modules/
+dist/
+# Secrets
+.env
+.env.*
+!.env.example
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+# Data (keep documentation)
+**/datasets/*
+!**/datasets/README.md
+# Temporary training outputs
+**/checkpoints/
+**/outputs/
+**/runs/
+# Runtime data
+*.log
+**/logs/
+**/records/*
+!**/records/.gitkeep
