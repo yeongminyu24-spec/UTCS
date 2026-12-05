@@ -1,0 +1,22 @@
+import re
+from pathlib import Path
+
+from flask import Blueprint, Response, abort, current_app, send_from_directory
+
+map_tiles = Blueprint("map_tiles", __name__)
+
+
+@map_tiles.get("/api/maps/terrain/tiles/<code>.png")
+def get_map_tile(code: str) -> Response:
+    if code == "root":
+        filename = Path("root.png")
+    elif re.fullmatch(r"[ABCD]{1,3}", code):
+        filename = Path(*code) / f"{code}.png"
+    else:
+        abort(404)
+
+    return send_from_directory(
+        current_app.config["TERRAIN_TILE_DIR"],
+        filename.as_posix(),
+        mimetype="image/png",
+    )

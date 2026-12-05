@@ -1,0 +1,47 @@
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import create_app
+
+
+class MapTilesTest(unittest.TestCase):
+    url = "/api/maps/terrain/tiles"
+
+    def setUp(self):
+        self.app = create_app()
+        self.app.config["TESTING"] = True
+        self.client = self.app.test_client()
+
+    def test_serves_all_bundled_tiles(self):
+        tile_dir = Path(self.app.config["TERRAIN_TILE_DIR"])
+        tiles = list(tile_dir.rglob("*.png"))
+        self.assertEqual(len(tiles), 85)
+
+        for tile in tiles:
+            with self.subTest(code=tile.stem):
+                with self.client.get(f"{self.url}/{tile.name}") as response:
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.mimetype, "image/png")
+                    self.assertEqual(response.data, tile.read_bytes())
+
+    def test_invalid_codes_return_not_found(self):
+        for code in ("ROOT", "a", "E", "ABCD", "A/B"):
+            with self.subTest(code=code):
+                with self.client.get(f"{self.url}/{code}.png") as response:
+                    self.assertEqual(response.status_code, 404)
+
+    def test_missing_tile_returns_not_found(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.app.config["TERRAIN_TILE_DIR"] = Path(directory)
+            with self.client.get(f"{self.url}/DBC.png") as response:
+                self.assertEqual(response.status_code, 404)
+
+    def test_supports_conditional_requests(self):
+        url = f"{self.url}/root.png"
+        with self.client.get(url) as response:
+            etag = response.headers["ETag"]
+
+        with self.client.get(url, headers={"If-None-Match": etag}) as response:
+            self.assertEqual(response.status_code, 304)
+            self.assertEqual(response.data, b"")
