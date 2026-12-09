@@ -19,10 +19,10 @@ python -m flask --app app run
 
 | 코드 | 레벨 | 예시 요청 | 서버 파일 |
 | --- | --- | --- | --- |
-| `root` | 0 | `GET /api/maps/terrain/tiles/root.png` | `tiles/root.png` |
-| `A`, `B`, `C`, `D` | 1 | `GET /api/maps/terrain/tiles/A.png` | `tiles/A/A.png` |
-| 대문자 `A–D` 두 글자 | 2 | `GET /api/maps/terrain/tiles/AB.png` | `tiles/A/B/AB.png` |
-| 대문자 `A–D` 세 글자 | 3 | `GET /api/maps/terrain/tiles/DBC.png` | `tiles/D/B/C/DBC.png` |
+| `root` | 0 | `GET /api/maps/terrain/tiles/root.png` | `tiles/root_satellite.png` |
+| `A`, `B`, `C`, `D` | 1 | `GET /api/maps/terrain/tiles/A.png` | `tiles/A/A_satellite.png` |
+| 대문자 `A–D` 두 글자 | 2 | `GET /api/maps/terrain/tiles/AB.png` | `tiles/A/B/AB_satellite.png` |
+| 대문자 `A–D` 세 글자 | 3 | `GET /api/maps/terrain/tiles/DBC.png` | `tiles/D/B/C/DBC_satellite.png` |
 
 각 레벨에서 `A`는 좌상단, `B`는 우상단, `C`는 좌하단, `D`는 우하단이다. 웹은 카메라의 줌에 맞는 레벨을 선택하고 화면에 필요한 타일을 각각 요청해 이어 그린다. 모든 API 타일의 크기는 256×256픽셀이다.
 

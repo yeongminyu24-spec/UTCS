@@ -1,11 +1,12 @@
 """외부 서버 실행 없이 기록용 라우팅과 미구현 상태를 검증한다."""
 
 import unittest
+from io import BytesIO
 
 from flask import Flask
 
+from onboard.app import create_app
 from onboard.src.api import (
-    register_recording_blueprints,
     register_test_stub_blueprints,
 )
 
@@ -15,9 +16,8 @@ class RecordingRoutesTest(unittest.TestCase):
 
     def setUp(self):
         """독립적인 Flask 테스트 클라이언트를 생성한다."""
-        app = Flask(__name__)
+        app = create_app()
         app.config["TESTING"] = True
-        register_recording_blueprints(app)
         self.client = app.test_client()
 
     def test_unimplemented_routes_return_501(self):
@@ -37,13 +37,32 @@ class RecordingRoutesTest(unittest.TestCase):
         """지원하지 않는 HTTP 메서드는 거절한다."""
         self.assertEqual(self.client.get("/collision").status_code, 405)
 
+    def test_stereo_upload_logs_left_and_right_byte_counts(self):
+        app = create_app()
+        with self.assertLogs(app.logger, level="WARNING") as log:
+            response = app.test_client().post(
+                "/stereo_image",
+                data={
+                    "left_image": (BytesIO(b"123"), "left.jpg"),
+                    "right_image": (BytesIO(b"45678"), "right.jpg"),
+                },
+            )
+
+        self.assertEqual(response.status_code, 501)
+        self.assertIn("left_image_bytes=3 right_image_bytes=5", log.output[0])
+
+    def test_movement_route_is_registered_in_normal_app(self):
+        client = create_app().test_client()
+        response = client.post("/get_action")
+        self.assertEqual(response.status_code, 501)
+        self.assertEqual(client.get("/get_action").status_code, 405)
+
     def test_other_interfaces_remain_unregistered(self):
         """제어 및 다른 미등록 인터페이스는 활성화하지 않는다."""
         for method, path in (
             ("GET", "/init"),
             ("GET", "/start"),
             ("POST", "/detect"),
-            ("POST", "/get_action"),
             ("POST", "/set_destination"),
         ):
             with self.subTest(path=path):
@@ -65,7 +84,6 @@ class PlaceholderRoutesTest(unittest.TestCase):
             ("GET", "/init"),
             ("GET", "/start"),
             ("POST", "/detect"),
-            ("POST", "/get_action"),
             ("POST", "/set_destination"),
         ):
             with self.subTest(path=path):

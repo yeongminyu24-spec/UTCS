@@ -1,11 +1,11 @@
-"""수동 기록 API 및 독립 테스트 전용 미구현 경로의 등록 관리."""
+"""온보드 API 및 테스트 전용 경로의 등록 관리."""
 
 from flask import Flask
 from flask.typing import ResponseReturnValue
 
 from .camera import camera_bp
 from .events import destination_stub_bp, events_bp
-from .interfaces import interface_stub_bp
+from .interfaces import interface_stub_bp, movement_bp
 from .simulation import simulation_stub_bp
 from .telemetry import telemetry_bp
 
@@ -24,7 +24,7 @@ def _require_testing(state) -> None:
         raise RuntimeError("Placeholder blueprints are test-only.")
 
 
-for blueprint in (*_recording_blueprints, *_test_stub_blueprints):
+for blueprint in (*_recording_blueprints, movement_bp, *_test_stub_blueprints):
     blueprint.register_error_handler(NotImplementedError, handle_not_implemented)
 
 for blueprint in _test_stub_blueprints:

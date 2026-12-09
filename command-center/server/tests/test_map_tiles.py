@@ -15,18 +15,19 @@ class MapTilesTest(unittest.TestCase):
 
     def test_serves_all_bundled_tiles(self):
         tile_dir = Path(self.app.config["TERRAIN_TILE_DIR"])
-        tiles = list(tile_dir.rglob("*.png"))
+        tiles = list(tile_dir.rglob("*_satellite.png"))
         self.assertEqual(len(tiles), 85)
 
         for tile in tiles:
             with self.subTest(code=tile.stem):
-                with self.client.get(f"{self.url}/{tile.name}") as response:
+                code = tile.stem.removesuffix("_satellite")
+                with self.client.get(f"{self.url}/{code}.png") as response:
                     self.assertEqual(response.status_code, 200)
                     self.assertEqual(response.mimetype, "image/png")
                     self.assertEqual(response.data, tile.read_bytes())
 
     def test_invalid_codes_return_not_found(self):
-        for code in ("ROOT", "a", "E", "ABCD", "A/B"):
+        for code in ("ROOT", "a", "E", "ABCD", "A/B", "DBC_heigtht"):
             with self.subTest(code=code):
                 with self.client.get(f"{self.url}/{code}.png") as response:
                     self.assertEqual(response.status_code, 404)
@@ -36,6 +37,15 @@ class MapTilesTest(unittest.TestCase):
             self.app.config["TERRAIN_TILE_DIR"] = Path(directory)
             with self.client.get(f"{self.url}/DBC.png") as response:
                 self.assertEqual(response.status_code, 404)
+
+    def test_serves_legacy_tile_from_configured_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.app.config["TERRAIN_TILE_DIR"] = directory
+            root = Path(directory) / "root.png"
+            root.write_bytes(b"legacy tile")
+            with self.client.get(f"{self.url}/root.png") as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, b"legacy tile")
 
     def test_supports_conditional_requests(self):
         url = f"{self.url}/root.png"

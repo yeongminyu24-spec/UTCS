@@ -15,8 +15,13 @@ def get_map_tile(code: str) -> Response:
     else:
         abort(404)
 
+    tile_dir = Path(current_app.config["TERRAIN_TILE_DIR"])
+    satellite = filename.with_stem(f"{filename.stem}_satellite")
+    if (tile_dir / satellite).is_file():
+        filename = satellite
+
     return send_from_directory(
-        current_app.config["TERRAIN_TILE_DIR"],
+        tile_dir,
         filename.as_posix(),
         mimetype="image/png",
     )
