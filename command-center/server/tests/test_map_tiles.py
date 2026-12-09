@@ -32,6 +32,33 @@ class MapTilesTest(unittest.TestCase):
                 with self.client.get(f"{self.url}/{code}.png") as response:
                     self.assertEqual(response.status_code, 404)
 
+    def test_serves_requested_layers(self):
+        tile_dir = Path(self.app.config["TERRAIN_TILE_DIR"])
+        for layer, suffix, count in (
+            ("satellite", "satellite", 85),
+            ("topographic", "topographic", 85),
+            ("height", "heigtht", 5),
+        ):
+            tiles = list(tile_dir.rglob(f"*_{suffix}.png"))
+            self.assertEqual(len(tiles), count)
+            for tile in tiles:
+                code = tile.stem.removesuffix(f"_{suffix}")
+                with self.subTest(layer=layer, code=code):
+                    with self.client.get(f"{self.url}/{code}.png?layer={layer}") as response:
+                        self.assertEqual(response.status_code, 200)
+                        self.assertEqual(response.mimetype, "image/png")
+                        self.assertEqual(response.data, tile.read_bytes())
+
+    def test_unsupported_layer_returns_bad_request(self):
+        for layer in ("", "unknown", "../../satellite"):
+            with self.subTest(layer=layer):
+                with self.client.get(f"{self.url}/DBC.png", query_string={"layer": layer}) as response:
+                    self.assertEqual(response.status_code, 400)
+
+    def test_missing_height_layer_does_not_fall_back_to_satellite(self):
+        with self.client.get(f"{self.url}/root.png?layer=height") as response:
+            self.assertEqual(response.status_code, 404)
+
     def test_missing_tile_returns_not_found(self):
         with tempfile.TemporaryDirectory() as directory:
             self.app.config["TERRAIN_TILE_DIR"] = Path(directory)
