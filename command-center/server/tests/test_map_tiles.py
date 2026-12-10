@@ -27,7 +27,7 @@ class MapTilesTest(unittest.TestCase):
                     self.assertEqual(response.data, tile.read_bytes())
 
     def test_invalid_codes_return_not_found(self):
-        for code in ("ROOT", "a", "E", "ABCD", "A/B", "DBC_heigtht"):
+        for code in ("ROOT", "a", "E", "ABCD", "A/B", "DBC_height"):
             with self.subTest(code=code):
                 with self.client.get(f"{self.url}/{code}.png") as response:
                     self.assertEqual(response.status_code, 404)
@@ -37,7 +37,7 @@ class MapTilesTest(unittest.TestCase):
         for layer, suffix, count in (
             ("satellite", "satellite", 85),
             ("topographic", "topographic", 85),
-            ("height", "heigtht", 85),
+            ("height", "height", 85),
         ):
             tiles = list(tile_dir.rglob(f"*_{suffix}.png"))
             self.assertEqual(len(tiles), count)
@@ -61,6 +61,14 @@ class MapTilesTest(unittest.TestCase):
             (Path(directory) / "root_satellite.png").write_bytes(b"satellite tile")
             with self.client.get(f"{self.url}/root.png?layer=height") as response:
                 self.assertEqual(response.status_code, 404)
+
+    def test_serves_legacy_height_tile_from_configured_directory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            self.app.config["TERRAIN_TILE_DIR"] = Path(directory)
+            (Path(directory) / "root_heigtht.png").write_bytes(b"legacy height tile")
+            with self.client.get(f"{self.url}/root.png?layer=height") as response:
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.data, b"legacy height tile")
 
     def test_missing_tile_returns_not_found(self):
         with tempfile.TemporaryDirectory() as directory:
