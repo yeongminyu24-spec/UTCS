@@ -21,9 +21,18 @@ python -m flask --app app run
 | --- | --- | --- |
 | `satellite` | 위성 PNG, 256×256 | `GET /api/maps/terrain/tiles/DBC.png?layer=satellite` |
 | `topographic` | 육도 PNG, 256×256 | `GET /api/maps/terrain/tiles/DBC.png?layer=topographic` |
-| `height` | 고도 PNG, 513×513, 16비트 원본 샘플 | `GET /api/maps/terrain/tiles/DBC.png?layer=height` |
+| `height` | 전체 지도용 고도 PNG, 513×513, 16비트 샘플 | `GET /api/maps/terrain/tiles/DBC.png?layer=height` |
 
-고도맵을 제공하는 상세 타일은 `AAD`, `ABD`, `CBC`, `CCB`, `DBC`다. 서버의 기존 고도 파일명은 `DBC_heigtht.png` 형식이다.
+고도맵은 레벨 0~3의 타일 85장 모두에서 제공한다. 상세 타일 `AAD`, `ABD`, `CBC`, `CCB`, `DBC`는 시뮬레이터에서 추출한 높이 샘플을 기반으로 한다. 나머지 상세 타일은 이 다섯 타일의 경계와 위성 이미지의 지형 형태를 바탕으로 만든 합성 고도다. 상위 레벨의 고도맵은 같은 전체 고도장에서 샘플링했다. 인접 타일의 공통 경계 샘플은 일치한다. 서버 파일명은 `DBC_heigtht.png` 형식이다.
+
+높이는 `픽셀값 × 600 / 32766`m로 환산한다. 전체 지도용 PNG에는 아래 오프셋이 이미 적용되어 있다. 시뮬레이터의 위치를 이 타일 위에 표시할 때는 위치의 Y 좌표에 같은 오프셋을 적용한다.
+
+| 타일 | 오프셋 (샘플) | 오프셋 (약 m) |
+| --- | ---: | ---: |
+| `AAD` | +15946 | +292 |
+| `ABD` | +15400 | +282 |
+| `CBC` | −109 | −2 |
+| `CCB`, `DBC` | 0 | 0 |
 
 | 코드 | 레벨 | 예시 요청 | 서버 파일 |
 | --- | --- | --- | --- |

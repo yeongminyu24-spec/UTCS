@@ -37,7 +37,7 @@ class MapTilesTest(unittest.TestCase):
         for layer, suffix, count in (
             ("satellite", "satellite", 85),
             ("topographic", "topographic", 85),
-            ("height", "heigtht", 5),
+            ("height", "heigtht", 85),
         ):
             tiles = list(tile_dir.rglob(f"*_{suffix}.png"))
             self.assertEqual(len(tiles), count)
@@ -56,8 +56,11 @@ class MapTilesTest(unittest.TestCase):
                     self.assertEqual(response.status_code, 400)
 
     def test_missing_height_layer_does_not_fall_back_to_satellite(self):
-        with self.client.get(f"{self.url}/root.png?layer=height") as response:
-            self.assertEqual(response.status_code, 404)
+        with tempfile.TemporaryDirectory() as directory:
+            self.app.config["TERRAIN_TILE_DIR"] = Path(directory)
+            (Path(directory) / "root_satellite.png").write_bytes(b"satellite tile")
+            with self.client.get(f"{self.url}/root.png?layer=height") as response:
+                self.assertEqual(response.status_code, 404)
 
     def test_missing_tile_returns_not_found(self):
         with tempfile.TemporaryDirectory() as directory:
