@@ -1,0 +1,20 @@
+{
+  "description": "Provisional western road entry between saved tree positions. Terrain rock bounds remain unmeasured.",
+  "blocked_x": 33.09,
+  "blocked_z": 57.37,
+  "radius_m": 9,
+  "entry_xz": [
+    [
+      20,
+      40
+    ],
+    [
+      23,
+      60
+    ],
+    [
+      23,
+      77
+    ]
+  ]
+}
