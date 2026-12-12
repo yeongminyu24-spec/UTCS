@@ -426,6 +426,10 @@ def drive_route():
             settings = payload.get("follower_config", {})
             config = FollowerConfig(**dict(settings, steering_sign=sign))
             tracker = PurePursuit([(position["x"],position["z"])] + [(p["x"],p["z"]) for p in route], config)
+            recovery_until=payload.get("recovery_until_m",0)
+            if type(recovery_until) not in (int,float) or not math.isfinite(recovery_until) or not 0<=recovery_until<=tracker.path.s[-1]+1e-6:
+                raise ValueError("Invalid recovery distance")
+            tracker.recovery_until=recovery_until
         except (ValueError, TypeError) as error:
             return jsonify(status=str(error)), 400
     state.update(
@@ -465,7 +469,8 @@ def arm():
 
 @app.post("/stop")
 def cancel():
-    stop("manual stop")
+    payload=request.get_json(silent=True)
+    stop("recovery brake" if isinstance(payload,dict) and payload.get("recovery") is True else "manual stop")
     return status()
 
 

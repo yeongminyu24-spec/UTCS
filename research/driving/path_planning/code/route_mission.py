@@ -38,8 +38,11 @@ def wait_for_stop(read_status, timeout=15):
         point = status['latest_position']
         if previous is not None:
             before, old_point, count = previous
+            if status['action_requests'] <= count:
+                time.sleep(.4)
+                continue
             speed = math.hypot(point['x']-old_point['x'],point['z']-old_point['z'])/max(now-before,.001)
-            settled = settled+1 if speed < .25 and status['action_requests'] > count else 0
+            settled = settled+1 if speed < .25 else 0
             if settled >= 3:
                 return (point['z'],point['x'])
         previous = now, point, status['action_requests']

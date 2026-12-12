@@ -45,3 +45,12 @@ class MissionTests(unittest.TestCase):
     def test_requires_arrival_before_transition(self):
         with self.assertRaisesRegex(RuntimeError,'interrupted'):
             wait_for_stop(lambda:{'phase':'stopped','reason':'manual stop'})
+
+    def test_stage_stop_counts_only_new_samples(self):
+        clock=[0.0];counts=iter([1,1,2,2,3,3,4])
+        def read():
+            return {'phase':'stopped','reason':'destination reached','heading_fresh':True,
+                    'action_requests':next(counts),'latest_position':{'x':35,'z':80}}
+        with patch('route_mission.time.monotonic',side_effect=lambda:clock[0]), \
+             patch('route_mission.time.sleep',side_effect=lambda dt:clock.__setitem__(0,clock[0]+dt)):
+            self.assertEqual(wait_for_stop(read),(80,35))

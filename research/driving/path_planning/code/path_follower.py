@@ -66,12 +66,14 @@ class ReferencePath:
 @dataclass(frozen=True)
 class FollowerConfig:
     target_speed: float = 5.0
-    lookahead_base: float = 2.5
-    lookahead_time: float = .6
+    lookahead_base: float = 3.5
+    lookahead_time: float = .8
     yaw_rate_gain: float = .8  # rad/s per unit moveAD weight, provisional
     min_radius: float = 8.0    # provisional vehicle constraint, not measured
     lateral_accel: float = 1.2
     deceleration: float = .8
+    steering_rate: float = .9  # maximum normalised effort change per second
+    recovery_speed: float = 2.0
     steering_sign: int = 1
 
     def __post_init__(self):
@@ -88,6 +90,8 @@ class PurePursuit:
         self.config=config
         self.progress=0.0
         self.integral=0.0
+        self.last_steering=0.0
+        self.recovery_until=0.0
 
     def update(self, position, heading, speed, dt):
         cfg=self.config
@@ -103,15 +107,20 @@ class PurePursuit:
         speed_target=min(cfg.target_speed,math.sqrt(cfg.lateral_accel/max(preview,abs(curvature),1e-5)),
                          math.sqrt(2*cfg.deceleration*max(0,remaining-.8-speed*.5)))
         speed_target*=max(.2,math.cos(alpha))
+        if self.progress<self.recovery_until:
+            speed_target=min(speed_target,cfg.recovery_speed)
         yaw_rate=max(speed,.8)*curvature
         steering=clamp(yaw_rate/cfg.yaw_rate_gain,-.65,.65)*cfg.steering_sign
+        if abs(alpha)<math.radians(2) and abs(cte)<.25:
+            steering=0.0
         done=remaining<=1.2 and math.dist(position,self.path.points[-1])<=.8
         mode="W"
         weight=0.0
-        if done or abs(cte)>3 or speed>speed_target+.25:
+        overspeed_margin=.35 if max(preview,abs(curvature))>.05 else .8
+        if done or abs(cte)>3 or speed>speed_target+overspeed_margin:
             mode="STOP"
             self.integral=0
-        elif abs(alpha)>math.radians(50):
+        elif abs(alpha)>math.radians(65):
             mode="STOP"
             steering=math.copysign(.3,alpha)*cfg.steering_sign if speed<.35 else 0
             self.integral=0
@@ -122,8 +131,14 @@ class PurePursuit:
             weight=clamp(raw,0,.8)
             if 0<raw<.8:
                 self.integral=candidate
+            if speed>speed_target+.15:
+                weight=0.0  # Ease the throttle before applying a full brake.
+        if abs(alpha)<=math.radians(65) and not done and abs(cte)<=3:
+            delta=cfg.steering_rate*clamp(dt,0,.5)
+            steering=clamp(steering,self.last_steering-delta,self.last_steering+delta)
         if done or abs(cte)>3:
             steering=0
+        self.last_steering=steering
         return {"command":mode,"weight":weight,"steering":steering,"cte_m":cte,
                 "speed_mps":speed,"target_speed_mps":speed_target,"progress_m":self.progress,
                 "remaining_m":remaining,"curvature":curvature,"done":done,

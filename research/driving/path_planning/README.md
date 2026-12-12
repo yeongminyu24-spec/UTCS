@@ -21,6 +21,8 @@ python .\code\drive_country_road.py --route 1 --detour --controller pure_pursuit
 
 `--route 2`는 동쪽, `--route 3`은 남쪽, `--route 4`는 북쪽·동쪽·남쪽의 순차 방문이다.
 현재 요청 속도는 곡률과 제동 조건으로 낮아질 수 있다.
+`--planner hybrid_astar`를 추가하면 최소 회전 반경을 적용한 Hybrid A*로 계획한다. 기본값은 기존 A*다.
+Hybrid A* 경로 1~4 예시 이미지와 참조 CSV는 각각 `images`, `maps/Country-Road-editable-structures/hybrid_routes`에 있다.
 
 ## 파일 구성
 

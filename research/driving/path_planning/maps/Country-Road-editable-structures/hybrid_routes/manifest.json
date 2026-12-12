@@ -1,0 +1,35 @@
+{
+  "planner": "hybrid_astar",
+  "minimum_primitive_radius_m": 8,
+  "collision_sample_m": 0.25,
+  "goal_tolerance_m": 0.65,
+  "preview_initial_heading": "reference first segment tangent",
+  "mission_stage_transition": "stop then pivot; not part of forward Hybrid A*",
+  "map_sha256": "eed4ba088fa3d06cfb33500cb41c57e0ddeada01c5bcaee825c91bcd7d4ded69",
+  "routes": [
+    {
+      "route": 1,
+      "distance_m": 225.999,
+      "stages": 1,
+      "samples": 905
+    },
+    {
+      "route": 2,
+      "distance_m": 337.998,
+      "stages": 1,
+      "samples": 1353
+    },
+    {
+      "route": 3,
+      "distance_m": 349.998,
+      "stages": 1,
+      "samples": 1401
+    },
+    {
+      "route": 4,
+      "distance_m": 849.997,
+      "stages": 3,
+      "samples": 3403
+    }
+  ]
+}

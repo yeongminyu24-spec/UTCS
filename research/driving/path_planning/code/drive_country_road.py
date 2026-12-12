@@ -3,11 +3,13 @@ import argparse
 import csv
 import json
 import math
+import time
 from pathlib import Path
 from path_follower import FollowerConfig, ReferencePath
 from tracking_experiment import run as run_tracking
 from route_mission import stages as mission_stages, wait_for_stop
 from arrival_times import ArrivalRecorder
+from hybrid_astar import search as hybrid_search
 
 from drive_astar_route import EDGE_MARGIN, line_clear, plan_waypoints, pose, segment_distance, server
 from plan_wall_route import MAP_SIZE
@@ -58,12 +60,16 @@ def corridor(points):
     return cells
 
 
-def route_plan(points, free):
+def planning_grid(points, free):
     interior = {(z, x) for z, x in free
                 if all((z+dz, x+dx) in free for dz, dx in ((0, 1), (0, -1), (1, 0), (-1, 0)))}
-    interior.add(tuple(map(round, points[-1])))
-    # Permit departure from a previous stage's boundary goal within the valid grid.
-    interior.update(cell for cell in free if math.dist(cell, points[0]) <= 1.5)
+    # Permit arrival/departure at map-edge goals without opening new free cells.
+    interior.update(cell for cell in free if min(math.dist(cell,points[0]),math.dist(cell,points[-1]))<=1.5)
+    return interior
+
+
+def route_plan(points, free):
+    interior=planning_grid(points,free)
     path = plan_waypoints(points[0], points[-1], interior)
     if not all(line_clear(a, b, free) for a, b in zip([points[0]] + path, path)):
         raise ValueError("Smoothed route outside the estimated corridor")
@@ -85,39 +91,65 @@ def detour_corridor(points):
     return points, free
 
 
-def run_mission(args, start):
+def selected_plan(points, free, args, heading=None):
+    if getattr(args,"planner","astar") == "astar":
+        return route_plan(points,free)
+    if heading is None:
+        heading=math.atan2(points[1][1]-points[0][1],points[1][0]-points[0][0])
+    goal_heading=math.atan2(points[-1][1]-points[-2][1],points[-1][0]-points[-2][0])
+    interior=planning_grid(points,free)
+    result=hybrid_search(points[0],points[-1],interior,args.min_turn_radius,
+                         heading=heading,goal_heading=goal_heading)
+    # Preserve arc samples. Coarser chords can cut into a blocked grid corner.
+    path=result.points[1:]
+    if not all(line_clear(a,b,free) for a,b in zip([points[0]]+path,path)):
+        raise ValueError("Hybrid reference chord crosses blocked cells")
+    print(f"Hybrid A*: expanded {result.expanded} poses, minimum primitive radius {args.min_turn_radius:g} m")
+    return path,interior
+
+
+def run_mission(args, start, heading=None, *, command_started=None):
+    planning_started=time.monotonic()
     if args.controller != "pure_pursuit":
         raise ValueError("Route 4 requires --controller pure_pursuit")
     config=FollowerConfig(target_speed=args.target_speed,yaw_rate_gain=args.yaw_rate_gain,
                           min_radius=args.min_turn_radius,steering_sign=args.steering_sign)
     references=mission_stages([centerline(i,start) for i in (1,2,3)])
-    plans=[]
+    plans=[];stage_planning={}
     for index,points in enumerate(references):
+        stage_started=time.monotonic()
         if args.detour and index==0:
             points,free=detour_corridor(points)
         else:
             free=corridor(points)
-        path,_=route_plan(points,free)
+        path,_=selected_plan(points,free,args,heading if index==0 else None)
         ref=ReferencePath([(x,z) for z,x in [points[0]]+path])
         radius=ref.minimum_radius()
         print(f"Stage {index+1}/3: goal X={path[-1][1]:.2f} Z={path[-1][0]:.2f}; {ref.s[-1]:.1f} m; sampled radius {radius:.2f} m")
-        if radius<config.min_radius:
+        if radius+1e-3<config.min_radius:
             print("Tight reference bend: turn-radius feasibility is unverified.")
             if args.strict_radius:raise ValueError("Mission stage below configured minimum turn radius")
         plans.append((path,free))
+        stage_planning[index+1]=time.monotonic()-stage_started
+    planning_elapsed=time.monotonic()-planning_started
     if not args.play:
         print("Mission preview only: north -> east -> south. No game connection.")
         return
-    arrivals=ArrivalRecorder(MAP.parents[1]/"driving_logs"/"arrival_times.csv",4)
+    arrivals=ArrivalRecorder(MAP.parents[1]/"driving_logs"/"arrival_times.csv",4,
+        command_started=command_started,planning_elapsed_s=planning_elapsed,
+        stage_planning_s=stage_planning,planner=getattr(args,'planner','astar'))
     for index,(path,free) in enumerate(plans):
         print(f"Starting mission stage {index+1}/3")
-        run_tracking(path,free,config,MAP.parents[1]/"driving_logs",label=f"mission4_stage{index+1}",
-                     arrivals=arrivals,stage=index+1,goal=index+1)
+        label=f"mission4_stage{index+1}"
+        if getattr(args,"planner","astar")=="hybrid_astar":label="hybrid_astar_"+label
+        run_tracking(path,free,config,MAP.parents[1]/"driving_logs",label=label,
+                     arrivals=arrivals,stage=index+1,goal=index+1,recovery=getattr(args,"recovery","auto"))
         wait_for_stop(server)
     print("Mission 4 complete: all three destinations reached and stopped.")
 
 
 def main():
+    command_started=time.monotonic()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--route", type=int, choices=(1, 2, 3, 4), required=True)
     parser.add_argument("--play", action="store_true", help="Run in the local game session")
@@ -129,19 +161,24 @@ def main():
     parser.add_argument("--yaw-rate-gain", type=float, default=.8, help="Provisional rad/s per unit steering weight")
     parser.add_argument("--min-turn-radius", type=float, default=8.0, help="Provisional metres; requires measurement")
     parser.add_argument("--strict-radius", action="store_true", help="Reject reference with radius below configured minimum")
+    parser.add_argument("--planner", choices=("astar","hybrid_astar"), default="astar")
+    parser.add_argument("--recovery", choices=("auto","off","start","rejoin"), default="auto")
     args = parser.parse_args()
     try:
-        start = pose(server()) if args.play else tuple(reversed(args.start)) if args.start else REFERENCE
+        live_status=server() if args.play else None
+        start = pose(live_status) if args.play else tuple(reversed(args.start)) if args.start else REFERENCE
         if args.route==4:
-            run_mission(args,start)
+            run_mission(args,start,math.radians(live_status["body_heading_degrees"]) if live_status else None,command_started=command_started)
             return
+        planning_started=time.monotonic()
         points = centerline(args.route, start)
         if args.detour:
             points, free = detour_corridor(points)
             print("Using provisional rock detour (unverified terrain boundaries).")
         else:
             free = corridor(points)
-        path, interior = route_plan(points, free)
+        heading=math.radians(live_status["body_heading_degrees"]) if live_status else None
+        path, interior = selected_plan(points, free, args, heading)
         z, x = path[-1]
         print(f"Route {args.route}: {len(path)} waypoints, goal X={x:.2f} Z={z:.2f}")
         if args.controller == "pure_pursuit":
@@ -150,13 +187,17 @@ def main():
             reference=ReferencePath([(x,z) for z,x in [start]+path])
             radius=reference.minimum_radius()
             print(f"Pure Pursuit: {args.target_speed:g} m/s requested; 1 m reference spacing; minimum sampled path radius {radius:.2f} m")
-            if radius<config.min_radius:
+            if radius+1e-3<config.min_radius:
                 print("Reference has tight bends. LPP smoothing and collision checks are required for radius feasibility.")
                 if args.strict_radius:
                     raise ValueError("Reference below configured minimum turn radius")
             if args.play:
-                arrivals=ArrivalRecorder(MAP.parents[1]/"driving_logs"/"arrival_times.csv",args.route)
-                run_tracking(path, free, config, MAP.parents[1]/"driving_logs",arrivals=arrivals,goal=args.route)
+                planning_elapsed=time.monotonic()-planning_started
+                arrivals=ArrivalRecorder(MAP.parents[1]/"driving_logs"/"arrival_times.csv",args.route,
+                    command_started=command_started,planning_elapsed_s=planning_elapsed,
+                    stage_planning_s={1:planning_elapsed},planner=args.planner)
+                label="hybrid_astar" if args.planner=="hybrid_astar" else None
+                run_tracking(path, free, config, MAP.parents[1]/"driving_logs",arrivals=arrivals,goal=args.route,label=label,recovery=args.recovery)
             else:
                 print("Preview only. No game connection.")
             return
