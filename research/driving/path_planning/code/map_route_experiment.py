@@ -50,10 +50,15 @@ class LegacyLogger:
         if "x" in position and "z" in position:
             point = (position["x"], position["z"])
             self.progress, cte = self.reference.project(point, self.progress)
-            speed = 0.0
-            if self.previous is not None and now > self.previous[0]:
-                speed = math.dist(point, self.previous[1]) / (now - self.previous[0])
-            self.previous = (now, point)
+            # Positions refresh slower than this poll; keep the last speed until the position changes.
+            if self.previous is None:
+                self.previous, self.speed = (now, point), 0.0
+            elif point != self.previous[1] and now > self.previous[0]:
+                self.speed = math.dist(point, self.previous[1]) / (now - self.previous[0])
+                self.previous = (now, point)
+            elif now - self.previous[0] > 2.0:
+                self.speed = 0.0  # No movement reported for 2 s.
+            speed = self.speed
             row.update(x_m=point[0], z_m=point[1], speed_mps=speed, cte_m=cte, progress_m=self.progress,
                        remaining_m=self.reference.s[-1] - self.progress)
         self.writer.writerow(row)

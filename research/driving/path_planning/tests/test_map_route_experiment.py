@@ -41,6 +41,14 @@ class LegacyLoggerTests(unittest.TestCase):
         self.assertEqual([r["replans"] for r in rows], ["0", "0", "1"])
         self.assertEqual(rows[0]["target_speed_mps"], "")
 
+    def test_repeated_position_keeps_speed_until_it_changes(self):
+        stream = io.StringIO()
+        logger = experiment.LegacyLogger(stream, ReferencePath([(0, 0), (0, 100)]), clock=FakeClock())
+        for z in (0, 0, 4, 4, 8, 8, 8, 8):
+            logger(status(0, z))
+        rows = list(__import__("csv").DictReader(io.StringIO(stream.getvalue())))
+        self.assertEqual([float(r["speed_mps"]) for r in rows], [0, 0, 2, 2, 2, 2, 2, 0])
+
 
 class TrackingSummaryTests(unittest.TestCase):
     def test_summary_accepts_rows_without_target_speed(self):
