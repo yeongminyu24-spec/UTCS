@@ -3,12 +3,13 @@
 import argparse
 import json
 import math
+import re
 import time
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
-from plan_wall_route import MAP_SIZE, build_grid, reached_waypoint, search
+from plan_wall_route import MAP_SIZE, build_grid, plot_route, reached_waypoint, search
 
 URL = "http://127.0.0.1:5000"
 EDGE_MARGIN = 4
@@ -16,28 +17,43 @@ WALL_BUFFER = 6
 TRACKING_TOLERANCE = 3
 ARRIVAL_RADIUS = 0.85
 MAX_REPLANS = 2
+# Provisional body lengths in metres along the prefab's local X axis; not measured colliders.
+BODY_LENGTHS = {"Car005": 5.0, "Tank002": 8.0, "Human002": 1.0}
+BODY_MAX_TILT = 0.01
 
 
 class RouteDeviation(RuntimeError):
     pass
 
 
+def footprint_length(name, wall_length):
+    """Wall<id>x10 is wall_length long; x5 is half of it. Other prefabs use BODY_LENGTHS."""
+    family = name.rsplit("_", 1)[0]
+    wall = re.fullmatch(r"Wall\d+x(\d+)", family)
+    if wall:
+        return wall_length * int(wall.group(1)) / 10
+    if family in BODY_LENGTHS:
+        return BODY_LENGTHS[family]
+    raise ValueError(f"Unknown obstacle footprint: {name}")
+
+
 def load_walls(map_path, wall_length):
+    """Return every saved obstacle as an X-Z segment; the grid buffer adds clearance."""
     saved = json.loads(map_path.read_text(encoding="utf-8-sig"))
     walls = []
     for obstacle in saved["obstacles"]:
         name = obstacle["prefabName"]
-        if not name.startswith("Wall001x10"):
-            raise ValueError(f"Unknown obstacle footprint: {name}")
+        length = footprint_length(name, wall_length)
         x = obstacle["position"]["x"]
         z = obstacle["position"]["z"]
         rotation = obstacle["rotation"]
         if not all(math.isfinite(value) for value in (x, z, *rotation.values())):
             raise ValueError(f"Invalid wall transform: {name}")
-        if abs(rotation["x"]) > 1e-4 or abs(rotation["z"]) > 1e-4:
-            raise ValueError(f"Unsupported tilted wall: {name}")
+        max_tilt = 1e-4 if name.startswith("Wall") else BODY_MAX_TILT
+        if abs(rotation["x"]) > max_tilt or abs(rotation["z"]) > max_tilt:
+            raise ValueError(f"Unsupported tilted obstacle: {name}")
         yaw = 2 * math.atan2(rotation["y"], rotation["w"])
-        dx, dz = math.cos(yaw) * wall_length / 2, -math.sin(yaw) * wall_length / 2
+        dx, dz = math.cos(yaw) * length / 2, -math.sin(yaw) * length / 2
         walls.append(((x - dx, z - dz), (x + dx, z + dz)))
     return walls
 
@@ -222,7 +238,7 @@ def drive(start, waypoints, free, *, planning=None, control_profile=None, steeri
     for attempt in range(MAX_REPLANS + 1):
         try:
             if control_profile is None:
-                follow_waypoints(start, waypoints, free)
+                follow_waypoints(start, waypoints, free, observer=observer)
             else:
                 follow_waypoints(start, waypoints, free, control_profile=control_profile, steering_sign=steering_sign, observer=observer)
         except RouteDeviation as error:
@@ -244,29 +260,59 @@ def drive(start, waypoints, free, *, planning=None, control_profile=None, steeri
             return
 
 
+def obstacle_grids(map_path, wall_length, clearance=WALL_BUFFER, edge_margin=EDGE_MARGIN):
+    """Return (planning, allowed) grids; planning keeps 2 m more clearance than driving allows."""
+    walls = load_walls(map_path, wall_length)
+    planning = build_grid(clearance + 2, walls, edge_clearance=edge_margin)
+    allowed = build_grid(clearance, walls, edge_clearance=edge_margin)
+    return planning, allowed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--map", required=True, type=Path, help="Saved map loaded in the simulator")
-    parser.add_argument("--start", required=True, type=float, nargs=2, metavar=("X", "Z"))
-    parser.add_argument("--goal", required=True, type=float, nargs=2, metavar=("X", "Z"))
-    parser.add_argument("--wall-length", type=float, default=40.0, help="Estimated wall length in metres")
+    parser.add_argument("--start", type=float, nargs=2, metavar=("X", "Z"),
+                        help="Required with --plan-only; live runs default to the received position")
+    parser.add_argument("--goal", required=True, type=float, nargs=2, action="append", metavar=("X", "Z"),
+                        help="Repeat to visit several goals in order")
+    parser.add_argument("--wall-length", type=float, default=40.0, help="Estimated Wall*x10 length in metres")
+    parser.add_argument("--clearance", type=float, default=WALL_BUFFER,
+                        help="Allowed distance from obstacle centre lines in metres; planning adds 2 m")
+    parser.add_argument("--edge-margin", type=float, default=EDGE_MARGIN,
+                        help="Blocked band along the map border in metres")
     parser.add_argument("--plan-only", action="store_true")
+    parser.add_argument("--plot", type=Path, help="Optional PNG of the planned route (plan-only)")
     args = parser.parse_args()
-    coords = (*args.start, *args.goal)
-    if any(not EDGE_MARGIN <= value <= MAP_SIZE - EDGE_MARGIN for value in coords):
-        parser.error("Start and goal X/Z must each be between 4 and 296 m.")
+    if args.plan_only and args.start is None:
+        parser.error("--plan-only requires --start.")
+    coords = [value for goal in args.goal for value in goal] + list(args.start or ())
+    if not all(math.isfinite(v) and v >= 0 for v in (args.clearance, args.edge_margin)):
+        parser.error("Clearance and edge margin must be finite and non-negative.")
+    edge = math.ceil(args.edge_margin)
+    if any(not edge <= value <= MAP_SIZE - edge for value in coords):
+        parser.error(f"Start and goal X/Z must each be between {edge} and {MAP_SIZE - edge} m.")
     if not math.isfinite(args.wall_length) or args.wall_length <= 0:
         parser.error("Wall length must be finite and positive.")
-    start, goal = tuple(reversed(args.start)), tuple(reversed(args.goal))
+    start = tuple(reversed(args.start)) if args.start else None
+    goals = [tuple(reversed(goal)) for goal in args.goal]
 
     try:
-        walls = load_walls(args.map, args.wall_length)
-        planning = build_grid(WALL_BUFFER + 2, walls, edge_clearance=EDGE_MARGIN)
-        waypoints = plan_waypoints(start, goal, planning)
-        print("A* waypoints (X, Z):", [(round(x, 2), round(z, 2)) for z, x in waypoints], flush=True)
-        if not args.plan_only:
-            allowed = build_grid(WALL_BUFFER, walls, edge_clearance=EDGE_MARGIN)
-            drive(start, waypoints, allowed, planning=planning)
+        planning, allowed = obstacle_grids(args.map, args.wall_length, args.clearance, args.edge_margin)
+        route = [start] if start else []
+        for number, goal in enumerate(goals, 1):
+            if not args.plan_only and (start is None or number > 1):
+                start = pose(server())
+            waypoints = plan_waypoints(start, goal, planning)
+            print(f"Goal {number}/{len(goals)} A* waypoints (X, Z):",
+                  [(round(x, 2), round(z, 2)) for z, x in waypoints], flush=True)
+            route.extend(waypoints)
+            if args.plan_only:
+                start = goal
+            else:
+                drive(start, waypoints, allowed, planning=planning)
+        if args.plot and args.plan_only:
+            plot_route(planning, route, args.plot)
+            print(f"Route preview: {args.plot}", flush=True)
     except (OSError, KeyError, TypeError, ValueError, RuntimeError) as error:
         parser.exit(1, f"Route halted: {error}\n")
 
