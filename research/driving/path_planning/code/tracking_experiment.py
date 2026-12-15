@@ -33,7 +33,7 @@ def run(points, free, config, folder, *, label=None, arrivals=None, stage=1, goa
         writer=csv.writer(stream);writer.writerow(['x_m','z_m']);writer.writerows(reference.samples)
     settings=vars(config).copy();settings.pop('steering_sign')
     payload={"control_profile":"pure_pursuit","steering_sign":config.steering_sign,"follower_config":settings,
-             "waypoints":[{"x":x,"y":status['latest_position']['y'],"z":z} for z,x in points]}
+            "waypoints":[{"x":x,"y":status['latest_position']['y'],"z":z} for z,x in points]}
     print(f"Tracking experiment log: {base.with_suffix('.csv')}")
     armed=False
     try:
