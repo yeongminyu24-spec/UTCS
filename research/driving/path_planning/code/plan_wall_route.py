@@ -31,8 +31,25 @@ def world_point(pixel):
     )
 
 
+def footprint_distance(point, segment, half_width=0.0):
+    """Distance from an X-Z point to a rectangle spanning segment with the given half width."""
+    (x0, z0), (x1, z1) = segment
+    dx, dz = x1 - x0, z1 - z0
+    length = math.hypot(dx, dz)
+    px, pz = point[0] - (x0 + x1) / 2, point[1] - (z0 + z1) / 2
+    if not length:
+        along, across = 0.0, math.hypot(px, pz)
+    else:
+        along = abs(px * dx + pz * dz) / length - length / 2
+        across = abs(px * dz - pz * dx) / length - half_width
+    return math.hypot(max(along, 0.0), max(across, 0.0))
+
+
 def build_grid(clearance, wall_segments=None, *, edge_clearance=None):
-    """Return traversable (z, x) cells at one-metre spacing."""
+    """Return traversable (z, x) cells at one-metre spacing.
+
+    Each obstacle is ((x0, z0), (x1, z1)) or ((x0, z0), (x1, z1), half_width).
+    """
     margin = math.ceil(clearance if edge_clearance is None else edge_clearance)
     free = {
         (z, x)
@@ -42,13 +59,13 @@ def build_grid(clearance, wall_segments=None, *, edge_clearance=None):
     radius = clearance + math.sqrt(0.5)
     if wall_segments is None:
         wall_segments = (tuple(map(world_point, trace)) for trace in WALL_TRACES)
-    for (x0, z0), (x1, z1) in wall_segments:
-        dx, dz = x1 - x0, z1 - z0
-        length_squared = dx * dx + dz * dz
-        for z in range(math.floor(min(z0, z1) - radius), math.ceil(max(z0, z1) + radius) + 1):
-            for x in range(math.floor(min(x0, x1) - radius), math.ceil(max(x0, x1) + radius) + 1):
-                t = min(1.0, max(0.0, ((x - x0) * dx + (z - z0) * dz) / length_squared))
-                if math.hypot(x - x0 - t * dx, z - z0 - t * dz) <= radius:
+    for start, end, *rest in wall_segments:
+        half_width = rest[0] if rest else 0.0
+        reach = radius + half_width
+        (x0, z0), (x1, z1) = start, end
+        for z in range(math.floor(min(z0, z1) - reach), math.ceil(max(z0, z1) + reach) + 1):
+            for x in range(math.floor(min(x0, x1) - reach), math.ceil(max(x0, x1) + reach) + 1):
+                if footprint_distance((x, z), (start, end), half_width) <= radius:
                     free.discard((z, x))
     return free
 

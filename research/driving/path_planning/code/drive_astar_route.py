@@ -17,8 +17,16 @@ WALL_BUFFER = 6
 TRACKING_TOLERANCE = 3
 ARRIVAL_RADIUS = 0.85
 MAX_REPLANS = 2
-# Provisional body lengths in metres along the prefab's local X axis; not measured colliders.
-BODY_LENGTHS = {"Car005": 5.0, "Tank002": 8.0, "Human002": 1.0}
+# Body extents (rear, front, half width) in metres along the prefab's local Z (forward) axis,
+# measured from experiments/newmaptest1_yym/topdown.png at about 3 px/m (+-0.3 m); not colliders.
+# Human002 is below one pixel, so a 1 m square is kept as a conservative placeholder.
+BODY_FOOTPRINTS = {
+    "Car005": (2.5, 3.8, 1.5),
+    "Tank002": (3.8, 6.0, 1.85),  # front includes the gun barrel
+    "Human002": (0.5, 0.5, 0.5),
+}
+# Walls lie along local X; the screenshot shows x5 walls 19.6 m long and about 0.7 m thick.
+WALL_HALF_THICKNESS = 0.35
 BODY_MAX_TILT = 0.01
 
 
@@ -26,24 +34,29 @@ class RouteDeviation(RuntimeError):
     pass
 
 
-def footprint_length(name, wall_length):
-    """Wall<id>x10 is wall_length long; x5 is half of it. Other prefabs use BODY_LENGTHS."""
+def footprint(name, wall_length):
+    """Return (local axis, rear, front, half width) in metres for a saved prefab name.
+
+    Wall<id>x10 is wall_length long along local X and x5 is half of it.
+    Other prefabs use BODY_FOOTPRINTS along local Z.
+    """
     family = name.rsplit("_", 1)[0]
     wall = re.fullmatch(r"Wall\d+x(\d+)", family)
     if wall:
-        return wall_length * int(wall.group(1)) / 10
-    if family in BODY_LENGTHS:
-        return BODY_LENGTHS[family]
+        half = wall_length * int(wall.group(1)) / 20
+        return "x", half, half, WALL_HALF_THICKNESS
+    if family in BODY_FOOTPRINTS:
+        return ("z", *BODY_FOOTPRINTS[family])
     raise ValueError(f"Unknown obstacle footprint: {name}")
 
 
 def load_walls(map_path, wall_length):
-    """Return every saved obstacle as an X-Z segment; the grid buffer adds clearance."""
+    """Return every saved obstacle as ((x0, z0), (x1, z1), half_width); the grid adds clearance."""
     saved = json.loads(map_path.read_text(encoding="utf-8-sig"))
     walls = []
     for obstacle in saved["obstacles"]:
         name = obstacle["prefabName"]
-        length = footprint_length(name, wall_length)
+        axis, rear, front, half_width = footprint(name, wall_length)
         x = obstacle["position"]["x"]
         z = obstacle["position"]["z"]
         rotation = obstacle["rotation"]
@@ -53,8 +66,9 @@ def load_walls(map_path, wall_length):
         if abs(rotation["x"]) > max_tilt or abs(rotation["z"]) > max_tilt:
             raise ValueError(f"Unsupported tilted obstacle: {name}")
         yaw = 2 * math.atan2(rotation["y"], rotation["w"])
-        dx, dz = math.cos(yaw) * length / 2, -math.sin(yaw) * length / 2
-        walls.append(((x - dx, z - dz), (x + dx, z + dz)))
+        # Unity yaw maps local X to (cos, -sin) and local Z (forward) to (sin, cos) in world X-Z.
+        dx, dz = (math.cos(yaw), -math.sin(yaw)) if axis == "x" else (math.sin(yaw), math.cos(yaw))
+        walls.append(((x - dx * rear, z - dz * rear), (x + dx * front, z + dz * front), half_width))
     return walls
 
 
@@ -277,7 +291,7 @@ def main():
                         help="Repeat to visit several goals in order")
     parser.add_argument("--wall-length", type=float, default=40.0, help="Estimated Wall*x10 length in metres")
     parser.add_argument("--clearance", type=float, default=WALL_BUFFER,
-                        help="Allowed distance from obstacle centre lines in metres; planning adds 2 m")
+                        help="Allowed distance from obstacle footprints in metres; planning adds 2 m")
     parser.add_argument("--edge-margin", type=float, default=EDGE_MARGIN,
                         help="Blocked band along the map border in metres")
     parser.add_argument("--plan-only", action="store_true")
