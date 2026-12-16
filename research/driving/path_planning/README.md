@@ -61,10 +61,15 @@ python .\code\drive_astar_route.py --map .\maps\NewMaptest_wall.map --start 35 8
 - `drive_astar_route.py`는 저장된 `.map`의 장애물을 읽어 A* 경로를 따라 주행한다. `--plan-only`를 빼면 시뮬레이터에서 주행한다.
   - `--goal X Z`를 반복하면 순서대로 방문한다. 실주행은 매 구간 현재 수신 위치에서 다시 계획하므로 `--start`를 생략해도 된다. `--plan-only`에는 `--start`가 필요하고 `--plot`으로 미리보기 PNG를 저장한다.
   - `--clearance`(기본 6m)는 주행 중 허용 여유, 계획은 여기에 2m를 더한다. `--edge-margin`(기본 4m)은 맵 가장자리 금지 폭이다. 좁은 틈을 통과시키려면 둘을 줄이되 충돌 위험이 커진다.
-  - 벽 길이는 `Wall*x10`이 `--wall-length`(기본 40m), `Wall*x5`는 그 절반인 추정값이다. `Car005`·`Tank002`·`Human002`는 `BODY_LENGTHS`의 임시 차체 길이(5·8·1m)를 쓴다. 실제 충돌체 크기는 측정하지 않았다.
+  - 장애물은 폭이 있는 사각형이며 `--clearance`는 사각형 외곽부터 잰다. 크기는 수직 캡처 `experiments/newmaptest1_yym/topdown.png`(약 3.0px/m, ±0.3m)에서 측정했고 실제 충돌체 크기는 아니다.
+    - 벽은 local X 방향이다. `Wall*x10`은 `--wall-length`(기본 40m), `Wall*x5`는 그 절반이며 측정값은 19.6m, 두께 약 0.7m다.
+    - 차량은 local Z(전방) 방향이다. `BODY_FOOTPRINTS`의 후방·전방·반폭은 `Car005` 2.5·3.8·1.5m, `Tank002` 3.8·6.0(포신 포함)·1.85m다.
+    - `Human002`는 1px 미만이라 측정하지 못해 1m 정사각형을 유지한다.
+
+맵별 실험 자료(맵 파일, 수직 캡처, 결과 이미지)는 `experiments/<맵>_<작성자>/`에 모은다. NewMaptest1은 [experiments/newmaptest1_yym](experiments/newmaptest1_yym/README.md)에 있다.
 
 ```powershell
-python .\code\drive_astar_route.py --map .\maps\NewMaptest1.map --start 10 10 --goal 10 290 --plan-only --plot .\images\newmaptest1_astar_goal1.png
+python .\code\drive_astar_route.py --map .\experiments\newmaptest1_yym\NewMaptest1.map --start 10 10 --goal 10 290 --plan-only --plot .\experiments\newmaptest1_yym\routes_measured\goal1.png
 ```
 
 ### 추종 방식 비교 실험
@@ -73,8 +78,8 @@ python .\code\drive_astar_route.py --map .\maps\NewMaptest1.map --start 10 10 --
 두 방식 모두 같은 형식의 로그를 `driving_logs/map_routes`에 남긴다. 실주행은 현재 차량 위치에서 계획하며 목적지는 하나다.
 
 ```powershell
-python .\code\map_route_experiment.py --map .\maps\NewMaptest1.map --goal 10 290 --clearance 2 --edge-margin 2 --controller legacy
-python .\code\map_route_experiment.py --map .\maps\NewMaptest1.map --goal 10 290 --clearance 2 --edge-margin 2 --controller pure_pursuit --target-speed 5
+python .\code\map_route_experiment.py --map .\experiments\newmaptest1_yym\NewMaptest1.map --goal 10 290 --clearance 2 --edge-margin 2 --controller legacy
+python .\code\map_route_experiment.py --map .\experiments\newmaptest1_yym\NewMaptest1.map --goal 10 290 --clearance 2 --edge-margin 2 --controller pure_pursuit --target-speed 5
 $logs = Get-ChildItem .\driving_logs\map_routes\*.csv | Where-Object Name -NotLike '*_reference.csv' | Sort-Object LastWriteTime -Descending | Select-Object -First 2
 python .\code\analyze_tracking.py $logs.FullName --output .\driving_logs\map_routes\compare
 ```
